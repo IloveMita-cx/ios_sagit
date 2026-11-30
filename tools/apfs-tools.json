@@ -6,7 +6,7 @@
   },
   "sources": {
     "go-apfs": {
-      "url": "https://github.com/deploymenttheory/go-apfs-v2.git",
+      "url": "https://github.com/luomor/go-apfs-v2.git",
       "commit": "f9b546ab72f388f26c2fcfd86d0a952f387fdbef",
       "version": "v0.18.0",
       "license": "MIT"
