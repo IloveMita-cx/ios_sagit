@@ -543,6 +543,7 @@ jobs:
           if [ -f build/output/displayctl ]; then TRUST_FLAGS="$TRUST_FLAGS --trust-file build/output/displayctl"; fi
           if [ -f firmware/preboard/PreBoard ]; then TRUST_FLAGS="$TRUST_FLAGS --trust-file firmware/preboard/PreBoard"; fi
           if [ -f firmware/preboard/PreboardService ]; then TRUST_FLAGS="$TRUST_FLAGS --trust-file firmware/preboard/PreboardService"; fi
+          if [ -f firmware/preboard/datamigrator ]; then TRUST_FLAGS="$TRUST_FLAGS --trust-file firmware/preboard/datamigrator"; fi
           test -s build/output/inputctl
           TRUST_FLAGS="$TRUST_FLAGS --trust-file build/output/inputctl"
           if [ -f build/output/TouchProbe.app/TouchProbe ]; then TRUST_FLAGS="$TRUST_FLAGS --trust-file build/output/TouchProbe.app/TouchProbe"; fi
