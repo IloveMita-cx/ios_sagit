@@ -79,15 +79,6 @@ bool SynapticsTouch::handleStart(IOService *provider) {
     setProperty("HIDDefaultBehavior","");
     setProperty("DisplayIntegrated",true);
     setProperty("DigitizerCollectionDispatch",true);
-	// BackBoard/BKDirectTouchState pairs a digitizer with its display by UUID;
-	// without this the service is treated as "no digitizer added" (see
-	// UniXNU-sheng NativeHidInput.cpp, WSHIDDisplayEventListener).
-	{
-		OSData *uuid=nullptr;
-		if(getProvider())uuid=OSDynamicCast(OSData,getProvider()->getProperty("display-uuid"));
-		if(uuid&&uuid->getLength()>0)setProperty("displayUUID",uuid);
-		else setProperty("displayUUID","D60C6B4E-4EDA-4456-9C57-960E7509100D");
-	}
     setProperty("HIDInputReportBytes",TouchHID::ReportBytes,32);
     setProperty("RMIProductID",fSensor.product);
     setProperty("RMIFunction",fSensor.function(),32);
