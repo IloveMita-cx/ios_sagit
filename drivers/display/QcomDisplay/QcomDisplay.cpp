@@ -1420,6 +1420,10 @@ bool QcomDisplay::publishDisplayProperties() {
     // Keep the loader's panel identity for diagnostics without assigning an
     // external-display identity to the built-in framebuffer.
     if (!setProperty("QcomPanelUUID", identity)) return false;
+	// The digitizer publishes the same identity as "displayUUID" (SynapticsTouch),
+	// so BackBoard pairs the two by UUID instead of falling back to the nil main
+	// display. Publishing only one side produced a mismatch.
+	if (!setProperty("IOMFBUUID", identity)) return false;
     OSDictionary *refresh = OSDictionary::withCapacity(6);
     if (!refresh) return false;
     UInt64 attributes[6];
