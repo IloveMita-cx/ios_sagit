@@ -488,6 +488,16 @@ int main(int argc,const char *argv[]) {
             if(!*argv[2] || !*argv[3] || *xe || *ye || pressure>255 || (argc==5 && (!*argv[4] || *pe)))return 2;
             return hidTap(x,y,unsigned(pressure));
         }
+        if(argc==6 && !strcmp(argv[1],"hid-swipe")) {
+            // Same driver report path as hid-tap, but a timed stroke:
+            // exercises the edge/velocity thresholds of gesture recognizers.
+            char *a=nullptr,*b=nullptr,*c=nullptr,*d=nullptr,*e=nullptr;
+            const auto x0=strtod(argv[2],&a),y0=strtod(argv[3],&b);
+            const auto x1=strtod(argv[4],&c),y1=strtod(argv[5],&d);
+            const auto ms=strtoul(argv[6],&e,10);
+            if(!*argv[2]||!*argv[3]||!*argv[4]||!*argv[5]||!*argv[6])return 2;
+            if(*a||*b||*c||*d||*e||ms<80||ms>1000)return 2;
+            return hidSwipe(x0,y0,x1,y1,unsigned(ms));
         if((argc==3 || (argc==4 && !strcmp(argv[3],"--compact"))) && !strcmp(argv[1],"monitor")){
             char *end=nullptr;const auto seconds=strtoul(argv[2],&end,10);
             if(!*argv[2] || *end || !seconds || seconds>300)return 2;
@@ -495,7 +505,7 @@ int main(int argc,const char *argv[]) {
         }
         const bool elements=argc==3 && !strcmp(argv[2],"--elements");
         if((argc!=2 && !elements) || strcmp(argv[1],"registry")) {
-            fputs("usage: inputctl registry [--elements] | system | delivery | tap NORMALIZED_X NORMALIZED_Y | hid-tap SENSOR_X SENSOR_Y [PRESSURE] | monitor SECONDS [--compact] (1..300)\n",stderr);return 2;
+            fputs("usage: inputctl registry [--elements] | system | delivery | tap NORMALIZED_X NORMALIZED_Y | hid-tap SENSOR_X SENSOR_Y [PRESSURE] | hid-swipe X0 Y0 X1 Y1 MS | monitor SECONDS [--compact] (1..300)\n",stderr);return 2;
         }
         int cpus=0;size_t cpuBytes=sizeof(cpus);
         if(!sysctlbyname("hw.ncpu",&cpus,&cpuBytes,nullptr,0))printf("INPUT_RUNTIME cpus=%d uptime=%.3f\n",cpus,NSProcessInfo.processInfo.systemUptime);
