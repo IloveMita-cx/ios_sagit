@@ -498,6 +498,7 @@ int main(int argc,const char *argv[]) {
             if(!*argv[2]||!*argv[3]||!*argv[4]||!*argv[5]||!*argv[6])return 2;
             if(*a||*b||*c||*d||*e||ms<80||ms>1000)return 2;
             return hidSwipe(x0,y0,x1,y1,unsigned(ms));
+        }
         if((argc==3 || (argc==4 && !strcmp(argv[3],"--compact"))) && !strcmp(argv[1],"monitor")){
             char *end=nullptr;const auto seconds=strtoul(argv[2],&end,10);
             if(!*argv[2] || *end || !seconds || seconds>300)return 2;
