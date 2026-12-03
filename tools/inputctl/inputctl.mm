@@ -488,7 +488,7 @@ int main(int argc,const char *argv[]) {
             if(!*argv[2] || !*argv[3] || *xe || *ye || pressure>255 || (argc==5 && (!*argv[4] || *pe)))return 2;
             return hidTap(x,y,unsigned(pressure));
         }
-        if(argc==6 && !strcmp(argv[1],"hid-swipe")) {
+        if(argc==7 && !strcmp(argv[1],"hid-swipe")) {
             // Same driver report path as hid-tap, but a timed stroke:
             // exercises the edge/velocity thresholds of gesture recognizers.
             char *a=nullptr,*b=nullptr,*c=nullptr,*d=nullptr,*e=nullptr;
