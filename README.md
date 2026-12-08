@@ -1,371 +1,246 @@
-# MI6 iOS
+# HackiOS · 小米 6（sagit）
 
-An XNU and iOS port for the Xiaomi Mi 6 (`sagit`, Snapdragon 835 / MSM8998).
-The project includes a Linux cross-compilation toolchain, platform support,
-Qualcomm IOKit drivers, an EFI boot bridge, and APFS image and installation tools.
+在 **小米 6（msm8998 / SDM835）** 上引导原厂 **iPadOS 18.7.10（22H374，arm64）**。
 
-The device boots from UFS/APFS to the SpringBoard home screen, with app icons,
-the Dock, and physical touch input. Development is ongoing.
+当前状态：**能开机进入 PreBoard 的"上滑升级"页，触摸无法触发任何操作。**
 
-```text
-Stock Android bootloader
-  -> EDK2 in the boot partition
-  -> XnuBridge.efi (kernel, device tree, and boot payloads)
-  -> XNU + native Apple Kexts + Qualcomm drivers
-  -> UFS / APFS -> launchd -> SpringBoard
+---
+
+## 一、刷入方式
+
+全程使用 `fastboot boot` 直接引导，**不写任何分区**，不会把手机刷坏。
+
+### 准备
+
+| 项目 | 说明 |
+|---|---|
+| 电脑 | Ubuntu（示例路径 `/mnt/hgfs/hackios`） |
+| 手机 | 已解锁 bootloader，能进 fastboot |
+| 文件 | `boot-sagit-edk2.img`（UMS 引导）、`LinuxSimpleMassStorage.efi`、`scripts/`、`build/apfs/apfs-image` |
+
+### 四步
+
+**1. 进 UMS**——把手机 APFS 分区当 U 盘暴露给电脑
+
+```bash
+sudo fastboot boot boot-sagit-edk2.img
 ```
 
-## Device support
+**2. 启动导出**——出现 `exporter_ready: true` / `success: true` 即成功
 
-Hardware status is based on validation through October 23, 2026.
-
-| Feature | Status | Details |
-| --- | --- | --- |
-| Kernel / SMP | Working | 2, 4, and 8 CPU cores tested; 4 cores by default |
-| UFS / APFS | Working | Native root boot, System and Data mounts, and Data reads and writes |
-| Home screen | Working | SpringBoard, app icons, and Dock with development Setup configuration |
-| Display / backlight | Partial | 1080×1920 output, display submission, and backlight takeover; cold panel initialization, automatic brightness, and suspend/resume remain incomplete |
-| Touch | Working | Native HID / BackBoard / UIKit path; physical swipes and taps tested; full multitouch coverage remains unverified |
-| Adreno 540 / Metal | Partial | Firmware authentication, hardware submission, Compute / Render, IOSurface readback, and system compositing tested; API coverage and long-term stability remain incomplete |
-| USB device mode | Working | High-Speed enumeration, AppleUSBDeviceMux, device information queries, and reconnect; Host / OTG, USB 3, and full pairing services remain unverified |
-| Battery | Partial | Read-only telemetry and charging connection UI; charging control and full powerd integration remain incomplete |
-| Buttons / Home | Working | Input events; fingerprint authentication is unavailable |
-| Wi-Fi | Unavailable | Scan, association, and data transfer are not operational |
-| Bluetooth | Unavailable | Native stack integration and pairing remain incomplete |
-| Cellular | Unavailable | No working SIM, calls, or mobile data |
-| Audio | Unavailable | Driver components exist; speaker playback has not been validated |
-| Camera / biometrics | Unavailable | No usable camera or native fingerprint authentication |
-| Haptics / gyroscope | Unverified | Offline driver implementations; CoreHaptics / CoreMotion integration remains incomplete |
-| Power management | Partial | CPU DVFS validated with 4 and 8 cores; thermal management and system suspend/resume remain unverified |
-
-Android dual boot, normal activation, App Store, DRM, and general application
-compatibility are not validated. The current system uses development policies
-for operation without an Apple SEP.
-
-Validation details: [home screen and touch](docs/apfs/setup-skip-hardware-20261022.md),
-[SMP](docs/smp/README.md), [display](docs/display/README.md),
-[GPU](docs/gpu/README.md), [USB](docs/usb/README.md),
-[battery](docs/battery/README.md), and
-[CPU DVFS](docs/power/cpu-dvfs-hardware-20261023.md).
-
-## Repository layout
-
-```text
-kernel/          XNU and platform code
-drivers/         Drivers grouped by function
-  abi-22H374/    Firmware-specific ABI contracts (*abi.json)
-  platform/     Platform, interrupts, SMEM, and watchdog
-  clock/        GCC, GPUCC, MMCC, and OSM
-  bus/          GPIO, I2C, SPI, SPMI, SMMU, and interconnect
-  power/        PMIC, RPM, power management, and battery
-  security/     SCM and AES
-  storage/      UFS
-  usb/          USB
-  display/      Display, DSI, and backlight
-  gpu/          GPU Kext and Metal components
-  input/        Touch, buttons, Home, gyroscope, and haptics
-  audio/        Audio
-  wifi/         WLAN Kext and DriverKit components
-  bluetooth/    Bluetooth and userspace components
-  baseband/     Modem components
-  include/      Public interfaces
-  shared/       Shared kernel and driver code
-boot/            EFI bridge, UFS exporter, and EDK2 sources
-device_trees/    Board device trees
-scripts/         Build, packaging, analysis, and flashing tools
-tests/           Host tests and cross-compilation checks
-tools/           Toolchain, SDK, patches, and diagnostic clients
-docs/            Technical documentation and validation records
-firmware/        Local firmware inputs
-build/           Build outputs, images, caches, and reports
+```bash
+python3 scripts/usb-storage.py start --no-uart --payload LinuxSimpleMassStorage.efi
 ```
 
-See the [driver inventory](drivers/README.md). Paths in `drivers/Build.json`
-are relative to `drivers/`. Modules can be selected by name, such as
-`--driver QcomUSB`.
+**3. 应用补丁**——一条命令完成 plan → validate → apply（validate 失败会自动中止，不会写坏分区）
 
-## Flashing with Fastboot
-
-Requirements: an unlocked Mi 6 bootloader, a USB data cable, and `fastboot`
-from Android platform-tools. No serial console is required.
-
-The boot image and APFS system image are separate. Flashing `boot` does not
-install the iOS filesystem. The APFS installation must match the root volume
-UUID, drivers, and firmware configuration embedded in the bridge.
-
-Enter stock Fastboot mode and run from the project directory:
-
-```sh
-python3 scripts/flash.py --image build/boot/boot-sagit.img --boot
+```bash
+sudo bash scripts/apfs-apply.sh <overlay目录> <标签>
 ```
 
-The tool selects the connected device and checks `product=sagit`, boot
-partition capacity, and the download limit before flashing. Use `--serial SERIAL`
-when multiple devices are connected. Omit `--boot` to remain in Fastboot after
-flashing.
+**4. 引导系统**
 
-A packaged image can also be flashed with standard Fastboot alone:
-
-```sh
-fastboot getvar product
-fastboot -S 0 flash boot boot-sagit.img
-fastboot reboot
+```bash
+sudo fastboot boot boot-sagit-<版本>.img
 ```
 
-Packaged images start EDK2, the bridge, and the kernel on each power-on by
-default, without a countdown. Hold a volume key as EDK2 starts to enter USB
-Fastboot. `--boot-delay 5` adds a five-second recovery countdown. Missing or
-rejected payloads and EFI startup errors also return to Fastboot.
+### 三个必须注意的坑
 
-The combined image loader has passed EDK2 compilation and host tests.
-Temporary boot from stock Fastboot has been verified through APFS root mounting,
-launchd, and interactive root Bash. Persistent boot after flashing remains untested.
+1. **trust cache 必须匹配**
+   写进系统卷的守护进程，其 cdhash 必须在当前 boot 镜像的 trust cache 里。不匹配时该进程起不来、**整机卡死**（`backboardd` 尤其致命，表现为 `checkin with service: backboardd` 失败）。
+2. **overlay 必须一次 apply 到底**
+   plan / validate / apply 要在同一次 UMS 会话内完成。中途开机后 APFS 块布局变化，旧 delta 会报 `source structure changed at block 0`。
+3. **不要改动 `backboardd` 的启动路径**
+   函数 `0x10000d174` 在启动期也会执行，任何改动都会破坏初始化（已实测三次，全部挂死）。
 
-For recovery, hold Volume Down + Power to enter stock Fastboot, then flash a
-plain EDK2 image or the original system's `boot.img`.
+### 自行构建
 
-## Build requirements
+- 仓库分支：`codex/sagit-t-routing-sample`
+- 工作流：`.github/workflows/build-sagit-boot.yml`（约 35 分钟）
+- 产物：`boot-sagit`（镜像）、`input-client`（`inputctl` 诊断工具）、`kernelcache`
+- 自定义二进制放在 `firmware/preboard/<名字>`，并在工作流 `--trust-file` 列表登记
 
-The validated build host is Linux x86_64. The kernel is `xnu-11417.140.69`
-(Darwin 24.6.0), built for `arm64` with the iPhoneOS 18.6 SDK.
+---
 
-Install the following host dependencies:
+## 二、已经解决了什么
 
-- `make`, Python 3.11+, Clang with C++17 support, LLVM / LLD, `llvm-config`,
-  `llvm-objcopy`, `llvm-ar`, CMake, Ninja, and Git.
-- `flex`, `bison`, `m4`, Autoconf, Automake, Libtool, `patch`, Perl, Bash,
-  `curl`, `dtc`, and `pkg-config`.
-- tinyxml2, Capstone, Keystone, and LLVM development libraries for the native
-  kernelcache tools. The GPU compiler tools currently require LLVM 23.
-- FUSE 3 development files for APFS tools. Their bootstrap prepares pinned
-  versions of Go and `ipsw`.
-- GCC, an AArch64 GNU cross-compiler, `iasl`, NASM, and `uv` for EDK2.
-  The compiler wrappers use `/usr/bin/gcc` and
-  `/usr/bin/aarch64-none-linux-gnu-gcc`; adjust `scripts/edk2-*-gcc.sh` for
-  different installation paths.
-- zlib and libfdt development files for the EDK2 payload loader host tests.
+### 1. 触摸驱动碎片化（真实修复）
 
-## Building the kernel
+**问题**：原驱动把传感器空帧直接当作抬起，一次物理滑动被切成多段短促触点，边缘识别器永远看不到"从底边起笔 + 足够位移"。
 
-```sh
-make doctor
-make bootstrap JOBS=3
-make collect-sdm835
-make build TARGET=SDM835 JOBS=3
-make verify TARGET=SDM835
+**修复**：`drivers/input/SynapticsTouch` 增加 100 ms 空帧时间宽限——空帧不再透传为抬起，而是桥接为持续接触。
+
+**实测**：一次滑动 = 一次接触 = 从 `y=1.0000` 连续到 `y≈0.0`，300–1600 ms，单次 down/up。
+
+| 计数 | 修复前 | 修复后 |
+|---|---|---|
+| `TouchInputReports` | 16 | 6243 |
+| `TouchDown` | 0 | 67 |
+| `TouchUp` | 0 | 67 |
+| `TouchBridgedFrames` | 0 | 523 |
+
+### 2. 系统卷补丁能力
+
+- **可替换 decmpfs 压缩文件**：改造 `tools/apfs-image`，支持替换带 `com.apple.ResourceFork` 的压缩文件（删 `com.apple.decmpfs` xattr、清 inode 压缩标志、保留 ResourceFork），并通过 `apfsck` 校验
+- **本地解压 decmpfs**：按块扫描 zlib 流解出 `PreboardService`(74,432 B)、`datamigrator`(255,360 B)、`backboardd`(1,260,544 B)
+- **重算 CodeDirectory 页哈希**：保留 identifier / requirements / entitlements，只重算 `nCode` 页的 sha256，让修改后的二进制签名自洽
+- **一条命令 apply**：`scripts/apfs-apply.sh`
+
+### 3. 触摸投递链路已逐层验证（全部正常）
+
+| 层 | 证据 |
+|---|---|
+| 传感器 → 驱动 | RMI4 读数正常，连续触点完整 |
+| 驱动 → IOHIDEventDriver | `collectionDispatch=1`，事件树完整 |
+| BackBoard 服务匹配 | `Built-In=1`、`DisplayIntegrated=1`、`DigitizerCollectionDispatch=1` |
+| BackBoard 命中测试 | **58 562 条** `hitTest` 记录，全部解析出 `contextID` + `clientPort` |
+| BackBoard → app | **0 条** `Missing destination for hit tested context`（从未丢弃） |
+| 合成滑动 | `status=0x0 released=1 delivery_verified=1`（80/150/300 ms 全通） |
+| UIScene 状态 | `activationState: UISceneActivationStateForegroundActive` |
+| app 存活 | 崩溃报告 301 份长期不变，**无 `stacks+PreBoard`** |
+
+### 4. PreBoard 手势链已完整逆向
+
+```
+UIScreenEdgePanGestureRecognizer   action=@selector(_handleEdgeSwipe:)   setEdges: 4
+  └─ _handleEdgeSwipe:  @ 0x100001eb0
+       cmp recognizer.state, #3 (Ended)
+       b.ne → 直接 return
+       tail-call objc_msgSend(self, "_pushPasscodeView")
+
+UITapGestureRecognizer            action=@selector(_handleHomeButtonPressed:)   taps=1
 ```
 
-Bootstrap downloads the SDK, tools, and pinned sources listed in
-`tools/dependencies.json`. An internet connection is required on the first run.
+- `gestureRecognizerShouldBegin:` @ `0x100002ae0` = `mov w0,#1; ret` —— **无条件允许**
+- **没有任何类实现** `shouldReceiveTouch:` / `shouldReceiveEvent:` —— 这两道闸门不存在
+- 识别器挂在 `PBASimpleLockScreenView`（类对象 `0x1000250b8`），`initWithFrame:CGRectZero` 创建
+- 目标动作 `_pushPasscodeView`（selref `0x1000237b8` → `0x10001267c`）
 
-The repository includes the build scripts, kernelcache patcher, GPU compiler,
-IIG sources, compatibility headers, and dependency patches. Downloaded SDKs,
-tool binaries, caches, and build outputs are regenerated by bootstrap.
+### 5. BackBoard 的系统手势判定已摸清
 
-Outputs:
+`systemGesturesPossible` 位于 `0x10000d174`（3800 字节，引用 `BKSHIDEventDigitizerPathAttributes` / `BKSHIDEventDigitizerAttributes` / `BKSHIDEventDeferringToken`）：
 
-```text
-build/output/mach.development.sdm835
-build/output/mach.development.sdm835.unstripped
-build/output/verification-sdm835.json
+```c
+x8 = contact->_hitTestSecurityAnalysis;          // BKTouchContact +0x110
+if (x8) { x0 = msgSend(contact->_hostingChain /* +0x120 */); x0 = claimAutoreleased(); }
+w8 = x0 ? [x0 + 8] : 0;
+w9 = arg3->field8;                                // IOHIDEventGetIntegerValue(event, 0x0B001B)
+w21 = (w8 == w9);                                 // → systemGesturesPossible
 ```
 
-## Firmware and drivers
+`BKTouchContact` 的 ivar 布局：
 
-The native Apple Kexts and userspace are based on:
-
-| Input | Value |
-| --- | --- |
-| IPSW | `firmware/iPad_10.2_18.7.10_22H374_Restore.ipsw` |
-| System version | iPadOS 18.7.10 |
-| Build | `22H374` |
-| Board | `j171ap` |
-| Native kernelcache | `kernelcache.release.ipad7c` |
-| Port device identifier | `iPhoneMi6,1` |
-
-ABI contracts are stored in `drivers/abi-22H374/`. A different native provider
-requires corresponding ABI analysis and contracts.
-
-Prepare the firmware and decompress the native kernelcache:
-
-```sh
-python3 scripts/build-apfs.py bootstrap
-python3 scripts/build-apfs.py firmware firmware/iPad_10.2_18.7.10_22H374_Restore.ipsw
-python3 - <<'PY'
-from pathlib import Path
-from zipfile import ZipFile
-import shutil
-out = Path('build/ios18-kext-analysis')
-out.mkdir(parents=True, exist_ok=True)
-with ZipFile('firmware/iPad_10.2_18.7.10_22H374_Restore.ipsw') as archive:
-    with archive.open('kernelcache.release.ipad7c') as source, (out / 'kernelcache.release.ipad7c').open('wb') as target:
-        shutil.copyfileobj(source, target)
-PY
-tools/prefix/libexec/ipsw/ipsw kernel dec \
-  build/ios18-kext-analysis/kernelcache.release.ipad7c \
-  -o build/ios18-kext-analysis/kernelcache.release.ipad7c.macho
+```
++0x110  _hitTestSecurityAnalysis
++0x118  _destinations
++0x120  _hostingChain
++0x128  _touchDetached
 ```
 
-Build the drivers and APFS kernel collection:
+---
 
-```sh
-make drivers JOBS=3
-make verify-drivers
-make apfs-kernelcache JOBS=3
+## 三、卡在哪里
+
+### 一句话
+
+**触摸事件确实进了 app 进程，但没有变成落在 `PBASimpleLockScreenView` 上的 UITouch；`UIScreenEdgePanGestureRecognizer` 因此永远到不了 `Ended`，`_handleEdgeSwipe:` 静默返回，页面毫无变化。**
+
+### 已排除的可能（全部有实测依据）
+
+| 可能原因 | 结论 | 依据 |
+|---|---|---|
+| 传感器 / 驱动数据不完整 | 排除 | 修复后数据完整（见 2.1） |
+| BackBoard 丢弃事件 | 排除 | `Missing destination` 0 次 |
+| 事件没送到 app | 排除 | 58 562 次命中 + `clientPort` 解析 + `Sending UIEvent to window: PBASecureWindow` |
+| 滑动速度 / 位移参数不对 | 排除 | 80 / 150 / 300 ms + 短距快扫，合成与真实手指都试过 |
+| 只支持某一方向（方向搞错） | 排除 | 上 / 下 / 左 / 右四条边均用真实手指试过，无任何反应 |
+| UIScene 未激活 | 排除 | `UISceneActivationStateForegroundActive` |
+| PreBoard 崩溃 / 挂死（页面是残影） | 排除 | 301 份崩溃报告数量不变；无 `stacks+PreBoard` |
+| `shouldBegin` / `shouldReceiveTouch` 闸门 | 排除 | 前者恒 YES，后者根本没实现 |
+| 系统手势判定 `systemGesturesPossible` | 排除 | 见下，即使修好也不影响 app 内识别器 |
+
+### 两堵独立的墙
+
+#### 墙 A：系统手势路径（已确认走不通）
+
+PreBoard 会注册一个 `system-gestures` 角色的触摸流客户端：
+
+```
+<BKDigitizerTouchStreamClient: 0x…; pid: 213(v25C); PreBoard; system-gestures; creationTime: 106.4975; …>
 ```
 
-Outputs are `build/output/Extensions/` and
-`build/output/kernelcache.sdm835.apfs`. To build an individual module, use
-`make drivers DRIVER_FLAGS='--driver QcomUSB'`.
+但 BackBoard 只在 `systemGesturesPossible` 为真时才向它复制触摸，而该标志要求 `contact->_hitTestSecurityAnalysis` 存在。这个对象的类型是 `BKSWindowServerHitTestSecurityAnalysis`，由 **CAWindowServer 在命中测试时生成**，其中包含：
 
-The graphics collection is built with
-`make kernelcache COLLECTION=graphics-runtime`. Metal userspace components
-also require `make gpu-shaders gpu-metal gpu-client`.
-See [Kext and ABI analysis](docs/sdm835/ios18-kext-analysis.md) and
-[Metal support](docs/gpu/metal.md).
-
-## Building APFS and the boot image
-
-Create the System and Data image with at least 2048 MiB of shared APFS free space:
-
-```sh
-python3 scripts/build-apfs.py image --initialize-persona
+```
+_kCAWindowServerHitTestLayerBackgroundBottomEdgeInset
+_kCAWindowServerHitTestLayerBackgroundTopEdgeInset
+_kCAWindowServerHitTestLayerBackgroundLeftEdgeInset
+_kCAWindowServerHitTestLayerBackgroundRightEdgeInset
+_kCAWindowServerHitTestLayerBackgroundAverageContrastThreshold
+_kCAWindowServerHitTestLayerBackgroundStandardDeviation
 ```
 
-Add `--development-setup-complete` to seed development Setup completion
-preferences. A working desktop also requires matching GPU / Metal components,
-the Drivers volume, trust caches, Cryptex configuration, and userspace changes.
-See [APFS boot configuration](docs/apfs/README.md).
+**本移植的 WindowServer 不生成这些数据 → 对象为空 → 标志恒假 → 触摸从不复制给 app 的 system-gestures 流。**
 
-Build a UFS/APFS bridge with development policies for operation without SEP:
+⇒ 这条路径不是打补丁能解决的，需要 WindowServer 真正实现每层的背景统计与边缘内缩计算。
 
-```sh
-python3 scripts/build-bridge.py \
-  --kernel build/output/kernelcache.sdm835.apfs \
-  --apfs-report build/apfs/ios.apfs.json \
-  --firmware-report build/apfs/prepared-firmware.json \
-  --ufs-handoff --full-memory --cpus 4 \
-  --development-unsealed-root --development-no-sep \
-  --development-legacy-data --development-hactivation \
-  --development-no-apple-pmgr --development-watchdog-policy \
-  --development-unthrottled-io --disable-system-sleep \
-  --output build/apfs/bridge
-```
+#### 墙 B：app 内识别器（唯一还可能突破的点）
 
-The output is `build/apfs/bridge/XnuBridge.efi`, with the kernel and device tree
-embedded. `make bridge` uses a bare kernel by default for early bring-up.
+`PBASimpleLockScreenView` 上的 `UIScreenEdgePanGestureRecognizer` **不依赖系统手势**，理论上应该能收到触摸。现在它收不到，说明 **app 内部的 hit test 没有命中该视图**（bounds 为 0 / 不在命中链上 / 被其它层遮挡）。
 
-Build EDK2 and package an automatic boot image:
+问题在于：**这一段完全在 app 进程内部，外部没有任何观测点**——UIKit 的 `touchesBegan/Ended`、`UIGestureRecognizer state` 这些日志在本移植中从不输出（格式串存在，运行时 0 命中）。
 
-`make edk2-sagit` prepares the exact dependency revisions in
-`tools/edk2-sagit.json` and applies the complete local source snapshots under
-`tools/patches/edk2-sagit/`. The EDK2 checkouts are downloaded on the first run.
+### 为什么不能直接改 app 绕过
 
-```sh
-make edk2-sagit
-make boot-image BRIDGE_EFI=build/apfs/bridge/XnuBridge.efi
-```
+最优解法本应是：让 `PreBoard` 在 `viewDidAppear` 里直接调用 `_pushPasscodeView`，**完全绕过触摸**。补丁已经做好（`6033a855…`），但**改过的 app 二进制无法运行**。
 
-Or invoke the packer directly:
+三次实验：原始字节可运行、改 3 条指令卡死、逐指令等价补丁也卡死；后来又试过重算页哈希 + 进 trust cache，仍然卡死。
 
-```sh
-python3 scripts/build-boot.py \
-  --edk2 build/edk2-sagit/boot-sagit.img \
-  --bridge build/apfs/bridge/XnuBridge.efi \
-  --output build/boot/boot-sagit.img
-```
+> ⚠️ **但这个结论尚未被干净地验证过。** 最近一次尝试出现的"卡住"，事后证明是 **backboardd 版本与 boot 镜像 trust cache 不匹配**导致的，与 PreBoard 无关。修正版 overlay（等价补丁 PreBoard + 匹配的 backboardd）已备好但**还没测**——恢复项目时第一件事就是测它：
+>
+> - 若页面正常出现 ⇒ "改过的 app 不能跑"作废，可直接上 `PreBoard-patched` 解决问题
+> - 若仍然卡住 ⇒ 才是真的被校验拦截，下一步查 LaunchServices / installd / amfid 三处
 
-Use `--no-autoboot`, or set `AUTOBOOT=0`, to stay in USB Fastboot by default.
-Without `--bridge`, the packer uses `build/bridge/XnuBridge.efi` for automatic
-boot; `--no-autoboot` without `--bridge` produces a plain recovery image.
-Temporary image boot requires rebuilt EDK2 with the `sagit-mi6boot3` marker.
-Revision 2 continues to support zero-delay boot from the boot partition.
-The packer requires EDK2 with the payload loader, preserves its firmware and
-Android DTB, compresses the bridge, verifies the packed contents, and enforces
-a 64 MiB image limit. The build report is saved alongside the image as `.json`.
+### 已证实不可行的尝试
 
-Local debugging still uses the existing `XnuBridge.efi` build and temporary
-`fastboot stage` / `oem run-efi` path. Building the bridge does not install an
-automatic boot image or change the device's boot partition.
+| 尝试 | 结果 |
+|---|---|
+| backboardd `0x10000f244` 强制跳转 | 启动挂死（`checkin with service: backboardd`） |
+| backboardd `0x10000dc70` 强制 flag = true | 无效（该 flag 是比较结果，不是开关） |
+| backboardd `0x10000d96c` 比较恒等 | 启动挂死 |
+| 触摸侧发 `displayUUID` + 显示侧发 `IOMFBUUID` | 与作者文档冲突：内置屏必须 **nil/nil**，发任一侧都会造成"零边界" |
+| 合成滑动调速度 | 80 / 150 / 300 ms 全无反应（非速度问题） |
+| 改 backboardd 日志级别观察 `adding latent:` | 可安全开机，但该分支只服务"潜在系统手势客户端"，普通触摸本就不走 |
 
-To start the combined image once from the original bootloader's Fastboot,
-without flashing a partition:
+### 外部情况
 
-```sh
-fastboot boot build/boot/boot-sagit.img
-```
+- 上游 `MC-XiaoXiao/ios_sagit`：**2026-11-04 后停更**，触摸问题至今无解
+- `UniXNU/UniXNU-sheng`（小米平板 6S Pro / iPadOS 27，触摸基本可用）：报告中明确写着
+  **"Bottom-edge swipes and multi-finger pinches still failed to open App Switcher"**
+  ⇒ 底边手势是这类移植的**平台级共同缺陷**
 
-EDK2 preserves the incoming ramdisk from the Android device tree before DXE
-allocations can reuse its memory. This payload takes precedence over the boot
-partition. A rejected or disabled incoming payload returns to EDK2 Fastboot;
-it cannot trigger a different payload from disk. When no incoming ramdisk is
-provided, EDK2 retains the existing boot-partition path.
+---
 
-To start an EFI once from an existing EDK2 USB Fastboot session:
+## 四、工具
 
-```sh
-python3 scripts/flash.py --payload build/apfs/bridge/XnuBridge.efi --boot
-```
+| 脚本 | 用途 |
+|---|---|
+| `scripts/apfs-apply.sh` | 一条命令 plan → validate → apply（失败即中止） |
+| `scripts/apfs-cow.py` | APFS CoW 补丁底层工具 |
+| `scripts/usb-storage.py` | 启动 UMS 导出 |
+| `scripts/fetch-persist20.py` | 导出最后 20 个 Persist 分片（约 30 MB） |
+| `scripts/sgp-search.py <dir>` | 搜 `adding latent` / `SGP:` / `systemGesturesPossible` |
+| `scripts/missing-dest-search.py` | 搜 BackBoard 丢弃点 `Missing destination` |
+| `scripts/decmpfs-generic.py <dir> <out>` | 解压 decmpfs 资源叉压缩文件 |
+| `scripts/patch-backboardd*.py` | backboardd 补丁（含页哈希重算） |
+| `scripts/pb-methods.py` | PreBoard 类方法表 → IMP 映射 |
+| `tools/inputctl` | 设备端诊断：`tap` / `hid-tap` / `hid-swipe` / `monitor` |
 
-This uses `stage`, device-side CRC32 verification, and `oem run-efi`.
-See [Fastboot boot configuration](docs/sdm835/fastboot-boot.md).
+---
 
-## Installing APFS
+## 五、恢复项目时的顺序
 
-Flash plain EDK2 and start the USB storage exporter:
-
-```sh
-python3 scripts/flash.py --image build/edk2-sagit/boot-sagit.img --boot
-make usb-storage
-python3 scripts/usb-storage.py start --no-uart
-lsblk -o NAME,SIZE,MODEL,PARTLABEL,PARTUUID
-```
-
-Identify the entire UFS LUN containing `userdata`. Replace `DEVICE` below with
-its stable device path. Block device operations require appropriate permissions.
-
-**Installation erases Android userdata and modifies GPT. A GPT backup does not
-restore user files.** Review the generated plan before running `install`.
-
-```sh
-python3 scripts/apfs-storage.py plan \
-  --device DEVICE --image-report build/apfs/ios.apfs.json \
-  --output build/apfs/device-plan.json
-
-python3 scripts/apfs-storage.py install \
-  --device DEVICE --plan build/apfs/device-plan.json \
-  --image build/apfs/ios.apfs --backup build/apfs/device-gpt-backup \
-  --erase-userdata
-
-python3 scripts/apfs-storage.py verify-device-hash \
-  --device DEVICE --plan build/apfs/device-plan.json \
-  --output build/apfs/device-hash.json
-
-python3 scripts/usb-storage.py flush --no-uart --device DEVICE
-```
-
-After installation and flushing, restart using the power button, enter stock
-Fastboot, and flash the combined boot image. The exporter has no USB reboot
-command, so a physical restart is required without a serial console.
-
-## Validation
-
-```sh
-make test-fastboot
-make verify TARGET=SDM835
-make verify-drivers
-```
-
-Fastboot tests cover image packing, device and capacity checks, download
-verification, and the EDK2 payload loader and LZMA decoder. Individual driver
-host tests can be selected with `make test-drivers TEST_FLAGS='--test NAME'`.
-
-## References and licenses
-
-Boot image packaging draws on [UniXNU bootimg](https://github.com/UniXNU/UniXNU/blob/141d16a43bfe46859487f32c0519c428cc473a49/scripts/unixnu/bootimg.py)
-and its [ramdisk payload design](https://github.com/UniXNU/UniXNU-sheng/blob/251b291adf941b9953fe3ae66a808b9b626e164d/scripts/package-sheng-xnu-boot.py).
-The port uses XnuBridge for Mi 6 hardware handoff.
-
-XNU, EDK2, Linux-derived components, and other third-party code retain their
-respective licenses and attribution. Dependency versions and patches are under
-`tools/`; driver notices are included in their module directories.
+1. **先测修正版 overlay**——唯一还没干净验证的关键前提（见 3.4）
+2. 若改过的 app 能跑 → 直接用 `PreBoard-patched` 调 `_pushPasscodeView`，触摸问题即被绕过
+3. 若不能跑 → 查 LaunchServices / installd / amfid，找出真正的拦截点
+4. 若要走正规路线修触摸 → 需要实现 WindowServer 的层背景统计（墙 A），工作量大
