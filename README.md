@@ -29,7 +29,7 @@ sudo fastboot boot boot-sagit-edk2.img
 **2. 启动导出**——出现 `exporter_ready: true` / `success: true` 即成功
 
 ```bash
-python3 /mnt/hgfs/hackios/scripts/usb-storage.py start --no-uart --device /dev/sdg --payload /mnt/hgfs/hackios/LinuxSimpleMassStorage.efi
+sudo python3 /mnt/hgfs/hackios/scripts/usb-storage.py start --no-uart --device /dev/sdg --payload /mnt/hgfs/hackios/LinuxSimpleMassStorage.efi
 ```
 
 `--device` 的值用 `lsblk` 确认（手机暴露出来的那个盘，通常是 `/dev/sdg`，但也可能是 `sdf`/`sdh`）。
