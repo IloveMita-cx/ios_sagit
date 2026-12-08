@@ -29,13 +29,15 @@ sudo fastboot boot boot-sagit-edk2.img
 **2. 启动导出**——出现 `exporter_ready: true` / `success: true` 即成功
 
 ```bash
-python3 scripts/usb-storage.py start --no-uart --payload LinuxSimpleMassStorage.efi
+python3 /mnt/hgfs/hackios/scripts/usb-storage.py start --no-uart --device /dev/sdg --payload /mnt/hgfs/hackios/LinuxSimpleMassStorage.efi
 ```
+
+`--device` 的值用 `lsblk` 确认（手机暴露出来的那个盘，通常是 `/dev/sdg`，但也可能是 `sdf`/`sdh`）。
 
 **3. 应用补丁**——一条命令完成 plan → validate → apply（validate 失败会自动中止，不会写坏分区）
 
 ```bash
-sudo bash scripts/apfs-apply.sh <overlay目录> <标签>
+sudo bash /mnt/hgfs/hackios/scripts/apfs-apply.sh /mnt/hgfs/hackios/<overlay目录> <标签>
 ```
 
 **4. 引导系统**
