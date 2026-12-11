@@ -1602,6 +1602,12 @@
         "org.darwin.driver.QcomGPIO",
         "org.darwin.driver.QcomI2C",
         "org.darwin.driver.SynapticsTouch",
+        "org.darwin.driver.QcomPMIC",
+        "org.darwin.driver.QcomRPM",
+        "org.darwin.driver.QcomSCM",
+        "org.darwin.driver.QcomButtons",
+        "org.darwin.driver.FingerprintHID",
+        "org.darwin.driver.PMI8998WLED",
         "com.apple.iokit.IOHIDEventDriver"
       ],
       "output": "../build/output/kernelcache.sdm835.display-runtime",
