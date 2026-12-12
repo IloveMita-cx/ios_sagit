@@ -301,6 +301,36 @@ static int hidSwipe(double x0,double y0,double x1,double y1,unsigned duration) {
         (unsigned long long)begin,(unsigned long long)mach_absolute_time(),ok);
     IOObjectRelease(service);alarm(0);return ok?0:1;
 }
+static int homePulse() {
+    if (geteuid()) return 2;
+    alarm(15);
+    mach_port_t iterator=0;
+    auto status=IOServiceGetMatchingServices(0,IOServiceMatching("FingerprintHID"),&iterator);
+    if (status) return 1;
+    auto service=IOIteratorNext(iterator),extra=IOIteratorNext(iterator);IOObjectRelease(iterator);
+    if (!service || extra) { if(service)IOObjectRelease(service);if(extra)IOObjectRelease(extra);return 1; }
+    auto number=[&](CFStringRef key) {
+        auto value=IORegistryEntryCreateCFProperty(service,key,nullptr,0);uint64_t n=0;
+        if(value && CFGetTypeID(value)==CFNumberGetTypeID())CFNumberGetValue((CFNumberRef)value,kCFNumberSInt64Type,&n);
+        if(value)CFRelease(value);return n;
+    };
+    const IOReturn gate=IORegistryEntrySetCFProperties(service,(__bridge CFTypeRef)@{@"HIDDiagnosticInputEnabled":@YES});
+    usleep(200000);
+    const auto before=number(CFSTR("HomeInputReports")),pulses=number(CFSTR("HIDDiagnosticPulses"));
+    status=IORegistryEntrySetCFProperties(service,(__bridge CFTypeRef)@{@"HIDDiagnosticPulse":@YES});
+    bool released=false;
+    for(unsigned attempt=0;!status && attempt<100;++attempt) {
+        usleep(10000);
+        auto value=IORegistryEntryCreateCFProperty(service,CFSTR("HIDDiagnosticLastReleased"),nullptr,0);
+        released=value==kCFBooleanTrue;if(value)CFRelease(value);if(released)break;
+    }
+    const auto after=number(CFSTR("HomeInputReports")),endPulses=number(CFSTR("HIDDiagnosticPulses"));
+    const bool ok=!status && released && after>=before+2 && endPulses==pulses+1;
+    printf("INPUT_HOME_PULSE physical_input=0 driver_report=1 gate=0x%x status=0x%x released=%u reports_before=%llu reports_after=%llu pulses_before=%llu pulses_after=%llu delivery_verified=%u\n",
+        gate,status,released,(unsigned long long)before,(unsigned long long)after,
+        (unsigned long long)pulses,(unsigned long long)endPulses,ok);
+    IOObjectRelease(service);alarm(0);return ok?0:1;
+}
 static int monitor(unsigned seconds) {
     auto client=IOHIDEventSystemClientCreateWithType(kCFAllocatorDefault,1,nullptr);
     if(!client){fputs("INPUT_MONITOR create_failed\n",stderr);return 1;}
@@ -464,6 +494,7 @@ int main(int argc,const char *argv[]) {
         if(argc==2 && !strcmp(argv[1],"system"))return systemState();
         if(argc==2 && !strcmp(argv[1],"delivery"))return deliveryState();
         if(argc==2 && !strcmp(argv[1],"homebutton"))return homeButtonType();
+    if(argc==2 && !strcmp(argv[1],"home-pulse"))return homePulse();
         if(argc==2 && !strcmp(argv[1],"client-match")) return clientMatch(12);
         if(argc==3 && !strcmp(argv[1],"mkdir")) return makeDir(argv[2]);
         if(argc==4 && !strcmp(argv[1],"cp")) return copyFile(argv[2],argv[3]);
