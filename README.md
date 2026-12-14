@@ -246,3 +246,76 @@ _kCAWindowServerHitTestLayerBackgroundStandardDeviation
 2. 若改过的 app 能跑 → 直接用 `PreBoard-patched` 调 `_pushPasscodeView`，触摸问题即被绕过
 3. 若不能跑 → 查 LaunchServices / installd / amfid，找出真正的拦截点
 4. 若要走正规路线修触摸 → 需要实现 WindowServer 的层背景统计（墙 A），工作量大
+
+---
+
+## 六、2026-12 补充（镜像对比与打包配置）
+
+### 6.1 别人发布的镜像为什么在本机黑屏重启
+
+拿到的第三方 `boot-sagit.img` 与我们的镜像有三处差异：
+
+1. **boot-uuid 写死**：`boot-args` 里 `boot-uuid=7C32662E-…`，是本机以外的 APFS 卷 UUID。
+   改成自己机器的 UUID（`boot-uuid=584B947F-…`）才能引导。替换方法：
+   EFI payload 里该字符串出现 3 次，等长替换即可。
+2. **boot-args 差异**：`debug=0x14a`（对方）vs `debug=0x14e`（我们），差 `0x4`（`DB_KDB`），与触摸无关。
+3. **kernelcache 多 17 个 kext**（77 vs 60），含 `AppleSEPManager`、`AppleSEPKeyStore`、`IOPCIFamily`、
+   `IOGPUFamily`、`hfs`、`QuartzCore.displayable` 等。**本机没有 SEP**，SEP 相关 kext 启动即崩，
+   表现为黑屏后自动重启。
+
+### 6.2 镜像结构（便于自行拆解）
+
+`boot-sagit.img` 是标准 Android v0 boot 镜像：
+
+```
+kernel  = gzip 压缩的 EDK2
+ramdisk = MI6BOOT1 容器 + 裸 LZMA1 流（内含 XnuBridge.efi）
+```
+
+`MI6BOOT1` 头部：`<8sIIIIQQII16s` = magic / version / size / flags / delay / stored / expanded / crc(stored) / crc(expanded) / reserved
+
+**注意**：`lzma.decompress(..., format=FORMAT_ALONE)` 会报 `Corrupt input data`，
+必须用 `FORMAT_RAW` + 显式 filters（dict_size 8 MiB、lc3 lp0 pb2），并跳过前 13 字节头部：
+
+```python
+filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 8<<20, "lc":3, "lp":0, "pb":2}]
+efi = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filters).decompress(body[13:])
+```
+
+重新打包用 `scripts/mi6_boot.py` 的 `pack_payload()` + `assemble()`（会重算 ramdisk 长度与头部 SHA1）。
+
+### 6.3 缺失的驱动只是没写进打包列表
+
+对比发现对方 kernelcache 里的 `org.darwin.driver.*` 有 10 个我们没有。查证后：
+
+**这些驱动源码全在本仓库中**，只是 `drivers/Build.json` 的 `display-runtime.roots` 没列它们。
+补齐以下条目即可（已提交 `4786fcd82bcb`）：
+
+```json
+"org.darwin.driver.QcomPMIC",
+"org.darwin.driver.QcomRPM",
+"org.darwin.driver.QcomSCM",
+"org.darwin.driver.QcomButtons",
+"org.darwin.driver.FingerprintHID",
+"org.darwin.driver.PMI8998WLED",
+```
+
+补齐后构建验证：**背光由 `PMI8998WLED` 负责**（之前一直不亮就是缺它），
+`FingerprintHID` 提供 Home 键诊断通道，`QcomButtons` 提供电源/音量键。
+
+### 6.4 Home 键合成通道（绕开触摸的一条路）
+
+`FingerprintHID` 实现了诊断属性：
+
+```
+写  HIDDiagnosticInputEnabled = true    // 先开闸门（否则 diagnosticPulse 不执行）
+写  HIDDiagnosticPulse = true           // 触发一次 Home 按下+抬起
+读  HIDDiagnosticLastReleased           // 自动释放完成
+读  HIDDiagnosticPulses / HomeInputReports / HomeLastDown   // 计数校验
+```
+
+`inputctl home-pulse`（提交 `83a743fce40f`）封装了上述流程。
+
+**时序很重要**：PreBoard 的触摸流在启动约 106 秒后才创建，脉冲若发得太早（我们第一次用的是
+rc 启动后 15–90 秒）全部落在 PreBoard 尚未运行的时间窗内，表现为"毫无反应"。
+可用窗口是启动后 95 秒起。
